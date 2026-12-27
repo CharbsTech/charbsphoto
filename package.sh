@@ -21,8 +21,8 @@ if [ "${1:-}" = release ]; then
 fi
 # javac needs bootstrap symbols for lambdas. R8 desugars these for Marshmallow.
 jdk=$(java -XshowSettings:properties -version 2>&1 | awk '/java.home =/{print $3}')
-(cd "$tmp" && jar xf "$jdk/jmods/java.base.jmod" classes/java/lang/invoke && mv classes bootstrap && mkdir classes)
-javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -bootclasspath "$sdk:$tmp/bootstrap" -cp 'build/libs/*' -d "$tmp/classes" src/photo/charbs/*.java $extra
+jimage extract --dir "$tmp/bootstrap" --include 'glob:**/java/lang/invoke/**' "$jdk/lib/modules"
+javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -bootclasspath "$sdk:$tmp/bootstrap/java.base" -cp 'build/libs/*' -d "$tmp/classes" src/photo/charbs/*.java $extra
 jar cf "$tmp/app.jar" -C "$tmp/classes" .
 java -cp "$bt/lib/d8.jar" com.android.tools.r8.R8 --min-api 23 --lib "$sdk" --pg-conf rules.pro --output "$tmp" "$tmp/app.jar" build/libs/*.jar
 "$bt/aapt" package -f -S res -M "$manifest" -I "$sdk" -F "$tmp/raw.apk"
