@@ -1,0 +1,17 @@
+.tools/
+.gradle/
+build/
+*.jks
+*.keystore
+*.p12
+*.pem
+*.apk
+*.idsig
+*.pass
+.env*
+local.properties
+excluded-photos.json
+.DS_Store
+.idea/
+__pycache__/
+*.pyc

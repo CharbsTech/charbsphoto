@@ -1,0 +1,10 @@
+-keep class photo.charbs.** { *; }
+-dontwarn org.ietf.jgss.**
+-dontwarn javax.security.auth.**
+-dontwarn java.beans.**
+-dontwarn java.sql.**
+-dontwarn javax.naming.**
+-dontwarn java.lang.management.**
+-keep class org.bouncycastle.jcajce.provider.digest.MD4$Digest { *; }
+-keepclassmembers enum * { public static **[] values(); public static ** valueOf(java.lang.String); }
+-dontobfuscate
