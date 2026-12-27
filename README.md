@@ -70,7 +70,7 @@ To switch back, turn off **Start at boot**, save, then choose **Settings → And
 
 ## Build and contribute
 
-The tested build environment is Apple Silicon macOS with JDK 25, Gradle 9.2.1 via the wrapper and Android SDK 23. The setup script downloads and checks the SDK archives.
+Build on Apple Silicon macOS or Linux x86-64 with JDK 25, Gradle 9.2.1 via the wrapper and Android SDK 23. The setup script downloads and checks the SDK archives.
 
 ```sh
 bash scripts/setup-sdk.sh

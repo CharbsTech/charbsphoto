@@ -10,4 +10,8 @@ fetch() {
     unzip -qo "$1"
 }
 fetch platform-23_r03.zip 4b4bcddead3319708275c54c76294707bfaa953d767e34f1a5b599f3edd0076c
-fetch build-tools_r35_macosx.zip 530cdbd1ec315e1477624d7ed2f0f2962108d69f36eddba5894cef9ea2cedb48
+case "$(uname -s)" in
+    Darwin) fetch build-tools_r35_macosx.zip 530cdbd1ec315e1477624d7ed2f0f2962108d69f36eddba5894cef9ea2cedb48 ;;
+    Linux) fetch build-tools_r35_linux.zip bd3a4966912eb8b30ed0d00b0cda6b6543b949d5ffe00bea54c04c81e1561d88 ;;
+    *) echo "Use macOS or Linux x86-64" >&2; exit 1 ;;
+esac
