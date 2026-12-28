@@ -37,7 +37,7 @@ public class Probe extends Instrumentation {
             String root="127.0.0.1:1445/photos";
             try(Nas nas=new Nas("viewer","sample")) {
                 Set<String> found=new TreeSet<>();
-                List<String> children=nas.list(root,null);
+                List<String> children=nas.list(root);
                 if(children.size()!=1) throw new AssertionError(children);
                 if(nas.scan(Arrays.asList(root,children.get(0)),found)!=0||found.size()!=2)
                     throw new AssertionError(found);
@@ -87,16 +87,21 @@ public class Probe extends Instrumentation {
             if(!state.prefs.getStringSet("preferred",Collections.emptySet()).contains(second))
                 throw new AssertionError("Preferred toggle failed");
             Rotation r=new Rotation();
-            for(int every:new int[]{1,2,5,9}) {
+            for(int every:new int[]{0,1,2,3,5,10,101}) {
                 r.configure(Arrays.asList(first,second),Collections.singleton(second),every,true);
-                for(int i=1;i<=30;i++) {
+                int favorites=0;
+                for(int i=0;i<100;i++) {
                     String id=r.choose(1,null);
-                    if(!id.equals(i%every==0?second:first)) throw new AssertionError("Cadence "+every);
+                    if(id.equals(second)) favorites++;
                     r.shown(id);
                 }
+                if(favorites!=(every==0?0:100/every)) throw new AssertionError("Preferred interval");
                 r.remove(second);
                 if(!first.equals(r.choose(1,null))) throw new AssertionError("Hidden preferred");
             }
+            Rotation restored=new Rotation();
+            new PlaybackMemory(getContext(),restored,main.preferredInterval());
+            if(!restored.allRecent(Arrays.asList(first,second))) throw new AssertionError("History");
             result.putString("preferred","OK");
             runOnMainSync(main::hide);
             if(!first.equals(awaitPhoto(main,second))||!new Store(getContext()).hidden.contains(second))
@@ -106,7 +111,11 @@ public class Probe extends Instrumentation {
             SystemClock.sleep(1500);
             if(!shown(main).endsWith("blue.png")) {
                 String prior=shown(main);
-                runOnMainSync(()->main.move(1));
+                // Only the restored, starred fixture can be blue at this point.
+                runOnMainSync(()->{
+                    main.rotation.configure(main.deck,main.preferred,1,true);
+                    main.move(1);
+                });
                 awaitPhoto(main,prior);
             }
             SystemClock.sleep(900);

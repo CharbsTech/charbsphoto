@@ -45,24 +45,26 @@ final class Nas implements AutoCloseable {
         StringBuilder result=new StringBuilder(parts[0]); for(int i=1;i<parts.length;i++) result.append("/").append(parts[i]); return result.toString();
     }
 
+    private static final java.util.regex.Pattern IMAGE=java.util.regex.Pattern.compile("(?i).+\\.(jpg|jpeg|png|webp)");
     interface Progress { void update(int folders,Set<String> photos); }
-    List<String> list(String dir, Set<String> photos) throws Exception {
-        return list(dir,photos,0,null);
+    List<String> list(String dir) throws Exception {
+        return list(dir,null,0,null);
     }
-    private List<String> list(String dir, Set<String> photos,int count,Progress progress) throws Exception {
+    private List<String> list(String dir, PhotoSample sample,int count,Progress progress) throws Exception {
         List<String> folders=new ArrayList<>();
         try(SmbFile root=new SmbFile("smb://"+dir+"/",context);
             CloseableIterator<SmbResource> entries=root.children()) {
+            int processed=0;
             while(entries.hasNext()) try(SmbResource file=entries.next()) {
                 if(Thread.interrupted()) throw new InterruptedException();
+                if(progress!=null && ++processed%64==0) progress.update(count,sample.paths);
                 String name=file.getName();
                 if(name.startsWith(".") || (file.getAttributes() & 0x400)!=0) continue;
                 if(name.endsWith("/")) folders.add(dir+"/"+name.substring(0,name.length()-1));
-                else if(photos!=null && name.matches("(?i).+\\.(jpg|jpeg|png|webp)"))
+                else if(sample!=null && IMAGE.matcher(name).matches())
                 {
-                    if(photos.add(dir+"/"+name) && progress!=null &&
-                        (photos.size()==1 || photos.size()%64==0)) progress.update(count,photos);
-                    if(photos.size()>=30000) break;
+                    sample.visit(dir+"/"+name);
+                    if(progress!=null && sample.seen==1) progress.update(count,sample.paths);
                 }
             }
         }
@@ -71,27 +73,28 @@ final class Nas implements AutoCloseable {
     }
 
     int scan(Collection<String> roots,Set<String> photos) throws Exception {
-        return scan(roots,photos,null);
+        return scan(roots,photos,Collections.emptySet(),null);
     }
-    int scan(Collection<String> roots,Set<String> photos,Progress progress) throws Exception {
+    int scan(Collection<String> roots,Set<String> photos,Set<String> skip,Progress progress) throws Exception {
         Set<String> visited=new HashSet<>();
         List<String> todo=new ArrayList<>(roots);
         Random random=new Random();
+        PhotoSample sample=new PhotoSample(photos,skip,random);
         limited=false;
         int errors=0;
-        while(!todo.isEmpty() && photos.size()<30000 && visited.size()<10000) {
+        while(!todo.isEmpty() && visited.size()<10000) {
             if(Thread.interrupted()) throw new InterruptedException();
             Collections.swap(todo,random.nextInt(todo.size()),todo.size()-1);
             String dir=todo.remove(todo.size()-1);
             if(!visited.add(dir)) continue;
             if(progress!=null) progress.update(visited.size(),photos);
-            try { todo.addAll(list(dir,photos,visited.size(),progress)); }
+            try { todo.addAll(list(dir,sample,visited.size(),progress)); }
             catch(IOException ex) {
                 android.util.Log.w("CharbsPhoto","Folder unavailable: "+ex.getClass().getSimpleName());
                 if(++errors>=5) break;
             }
         }
-        limited=photos.size()>=30000 || visited.size()>=10000;
+        limited=sample.seen>PhotoSample.LIMIT || visited.size()>=10000;
         return errors;
     }
 

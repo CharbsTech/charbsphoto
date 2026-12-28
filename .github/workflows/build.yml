@@ -19,6 +19,7 @@ jobs:
       - name: Compile, sign and verify debug APK and device test
         run: |
           ./gradlew --no-daemon assembleDebug
+          bash tests/rotation.sh
           bash package.sh test
           .tools/android-15/aapt dump badging build/CharbsPhoto.apk | grep "sdkVersion:'23'"
       - uses: actions/upload-artifact@v7.0.2

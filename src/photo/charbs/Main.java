@@ -31,6 +31,11 @@ public class Main extends Activity {
     LinearLayout controls;
     Button undo,star;
     final Rotation rotation=new Rotation();
+    PlaybackMemory memory;
+    final Set<String> unreadable=new HashSet<>();
+    int preferredInterval() {
+        return prefs.getInt("every",Rotation.fromPercent(prefs.getInt("preferredPercent",10)));
+    }
     Set<String> preferred;
     String current,lastHidden,details;
     int generation;
@@ -59,6 +64,7 @@ public class Main extends Activity {
         super.onCreate(state);
         store=new Store(this);
         prefs=store.prefs;
+        memory=new PlaybackMemory(this,rotation,preferredInterval());
         preferred=new HashSet<>(prefs.getStringSet("preferred",Collections.emptySet()));
         Boot.markSeen(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -199,6 +205,7 @@ public class Main extends Activity {
         cancel();
         int token=generation;
         boolean initial=deck.isEmpty();
+        unreadable.clear();
         if(current==null) notice("Connecting to photo folders…");
         refresh=Long.MAX_VALUE;
         timer();
@@ -211,7 +218,7 @@ public class Main extends Activity {
             Set<String> found=new LinkedHashSet<>();
             int problems;
             try(Nas search=connect()) {
-                problems=search.scan(sources,found,new Nas.Progress() {
+                problems=search.scan(sources,found,excluded,new Nas.Progress() {
                     long last;
                     int published;
                     public void update(int folders,Set<String> ids) {
@@ -235,7 +242,7 @@ public class Main extends Activity {
                         });
                     }
                 });
-                if(search.limited) android.util.Log.i("CharbsPhoto","Reached scan limit, using normal refresh interval");
+                if(search.limited) android.util.Log.i("CharbsPhoto","Using bounded photo sample");
             } catch(Exception|LinkageError|OutOfMemoryError e) {
                 android.util.Log.w("CharbsPhoto","Scan failed: "+e.getClass().getName());
                 problems=1;
@@ -256,20 +263,28 @@ public class Main extends Activity {
             return;
         }
         if(!complete && refresh!=Long.MAX_VALUE) return;
-        ids.removeAll(store.hidden);
+
         if(complete) {
             ui.removeCallbacks(scanWatch);
             refresh=SystemClock.elapsedRealtime()+(failed?300000:1800000);
             if(failed && !deck.isEmpty()) {
                 Set<String> merged=new LinkedHashSet<>(ids);
-                merged.addAll(deck);
+                for(String prior:deck) {
+                    if(merged.size()>=PhotoSample.LIMIT) break;
+                    merged.add(prior);
+                }
                 ids.clear();
                 ids.addAll(merged);
             }
         }
+        ids.removeAll(store.hidden);
+        ids.removeAll(unreadable);
+        Rotation.includePreferred(ids,preferred,roots(),store.hidden,unreadable);
+        // Avoid reopening the same first directory entry on every restart.
+        if(!complete && current==null && rotation.allRecent(ids)) return;
         deck.clear();
         deck.addAll(ids);
-        rotation.configure(deck,preferred,prefs.getInt("every",5),false);
+        rotation.configure(deck,preferred,preferredInterval(),false);
         if(deck.isEmpty()) {
             if(!complete) return;
             notice(failed?"Check Wi-Fi, SMB login and folders • Retrying in 20 s":"No visible photos • Tap for settings");
@@ -297,7 +312,7 @@ public class Main extends Activity {
                 ui.post(()->{
                     if(token!=generation) { pic.bitmap.recycle(); return; }
                     busy=false;
-                    rotation.shown(id);
+                    if(rotation.shown(id)) memory.record(id,rotation.phase());
                     backdrop=bg;
                     show(id,pic);
                     timer();
@@ -307,11 +322,12 @@ public class Main extends Activity {
                 ui.post(()->{
                     if(token!=generation) return;
                     busy=false;
+                    unreadable.add(id);
                     deck.remove(id);
                     rotation.remove(id);
                     notice("Could not read photo • Retrying");
-                    if(deck.isEmpty()) ui.postDelayed(retry,20000);
-                    else if(!paused) ui.postDelayed(tick,2000);
+                    if(deck.isEmpty() && refresh!=Long.MAX_VALUE) ui.postDelayed(retry,20000);
+                    else if(!deck.isEmpty() && !paused) ui.postDelayed(tick,2000);
                 });
             }
         });
@@ -388,7 +404,7 @@ public class Main extends Activity {
         if(current==null||busy) return;
         if(!preferred.remove(current)) preferred.add(current);
         prefs.edit().putStringSet("preferred",new HashSet<>(preferred)).apply();
-        rotation.configure(deck,preferred,prefs.getInt("every",5),false);
+        rotation.configure(deck,preferred,preferredInterval(),false);
         updateStar();
     }
     void hide() {
@@ -526,8 +542,8 @@ public class Main extends Activity {
         CheckBox time=check(options,"Clock","clock",false),
             boot=check(options,"Start at boot","boot",true);
         frequency.addView(label("Show a preferred photo every",16));
-        EditText every=field(frequency,"5",""+prefs.getInt("every",5),2);
-        frequency.addView(label("photos   •   "+preferred.size()+" preferred",16));
+        EditText every=field(frequency,"10",""+preferredInterval(),InputType.TYPE_CLASS_NUMBER);
+        frequency.addView(label("photos   •   0 = off   •   ★ "+preferred.size()+" preferred",16));
         CheckBox nightMode=check(hours,"Dim at night","night",false);
         hours.addView(label("From hour",16));
         EditText start=field(hours,"22",""+prefs.getInt("start",22),2);
@@ -563,7 +579,7 @@ public class Main extends Activity {
                 int from=number(start,0,23),until=number(end,0,23);
                 if(nightMode.isChecked() && from==until) throw new IllegalArgumentException();
                 SharedPreferences.Editor edit=prefs.edit().putStringSet("roots",new HashSet<>(sources))
-                    .putInt("every",number(every,1,9999)).putInt("seconds",number(seconds,2,86400)).putInt("start",from).putInt("end",until)
+                    .putInt("every",number(every,0,9999)).remove("preferredPercent").putInt("seconds",number(seconds,2,86400)).putInt("start",from).putInt("end",until)
                     .putBoolean("night",nightMode.isChecked()).putInt("displayMode",modes.getSelectedItemPosition())
                     .putBoolean("clock",time.isChecked()).putBoolean("boot",boot.isChecked())
                     .putString("login",Store.seal(name));
@@ -573,12 +589,12 @@ public class Main extends Activity {
                 d.dismiss();
                 clearPhoto();
                 deck.clear();
-                rotation.configure(deck,preferred,prefs.getInt("every",5),true);
+                rotation.configure(deck,preferred,preferredInterval(),true);
                 ui.removeCallbacks(schedule);
                 schedule.run();
                 pause(false);
                 scan();
-            } catch(IllegalArgumentException e) { toast("Check folder, seconds (2–86400), preferred interval (1–9999) and hours (0–23)"); }
+            } catch(IllegalArgumentException e) { toast("Check folder, seconds (2–86400), preferred interval (0–9999) and hours (0–23)"); }
             catch(Exception e) { toast("Android Keystore unavailable. Credentials were not saved."); }
         });
     }
@@ -586,7 +602,7 @@ public class Main extends Activity {
         ProgressDialog progress=ProgressDialog.show(this,"Photo folders","Connecting…",true,true);
         Future<?> job=worker.submit(()->{
             try(Nas connection=new Nas(user,password.isEmpty()?Store.open(prefs.getString("secret","")):password)) {
-                List<String> dirs=connection.list(dir,null);
+                List<String> dirs=connection.list(dir);
                 ui.post(()->{
                     if(!progress.isShowing()||isDestroyed()) return;
                     progress.dismiss();
